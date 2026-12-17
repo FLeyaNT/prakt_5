@@ -1,54 +1,58 @@
 <?php
 
-if( isset( $_GET[ 'Submit' ] ) ) {
-	// Get input
-	$id = $_GET[ 'id' ];
-	$exists = false;
+if (isset($_GET['Submit'])) {
+
+	$id = filter_var(
+		$_GET['id'] ?? null,
+		FILTER_VALIDATE_INT,
+		['options' => ['min_range' => 1]]
+	);
+
+	if ($id === false) {
+		http_response_code(400);
+		$html .= '<pre>Enter a positive integer user ID.</pre>';
+		return;
+	}
+
+	$sql = "SELECT first_name, last_name FROM users WHERE user_id = ?";
 
 	switch ($_DVWA['SQLI_DB']) {
 		case MYSQL:
-			// Check database
-			$query  = "SELECT first_name, last_name FROM users WHERE user_id = '$id';";
 			try {
-				$result = mysqli_query($GLOBALS["___mysqli_ston"],  $query ); // Removed 'or die' to suppress mysql errors
+				$stmt = $GLOBALS["___mysqli_ston"]->prepare($sql);
+				$stmt->bind_param("i", $id);
+				$stmt->execute();
+				$stmt->store_result();
 			} catch (Exception $e) {
 				print "There was an error.";
 				exit;
 			}
 
-			$exists = false;
-			if ($result !== false) {
-				try {
-					$exists = (mysqli_num_rows( $result ) > 0);
-				} catch(Exception $e) {
-					$exists = false;
-				}
-			}
-			((is_null($___mysqli_res = mysqli_close($GLOBALS["___mysqli_ston"]))) ? false : $___mysqli_res);
+			$exists = $stmt->num_rows > 0;
+			$stmt->close();
 			break;
+
 		case SQLITE:
 			global $sqlite_db_connection;
 
-			$query  = "SELECT first_name, last_name FROM users WHERE user_id = '$id';";
-			try {
-				$results = $sqlite_db_connection->query($query);
-				$row = $results->fetchArray();
-				$exists = $row !== false;
-			} catch(Exception $e) {
-				$exists = false;
-			}
+			$stmt = $sqlite_db_connection->prepare($sql);
+			$stmt->bindValue(1, $id, SQLITE3_INTEGER);
+
+			$result = $stmt->execute();
+
+			$exists = $result->fetchArray(SQLITE3_NUM) !== false;
+
+			$result->finalize();
+			$stmt->close();
 
 			break;
 	}
 
 	if ($exists) {
-		// Feedback for end user
 		$html .= '<pre>User ID exists in the database.</pre>';
 	} else {
-		// User wasn't found, so the page wasn't!
-		header( $_SERVER[ 'SERVER_PROTOCOL' ] . ' 404 Not Found' );
+		header($_SERVER['SERVER_PROTOCOL'] . ' 404 Not Found');
 
-		// Feedback for end user
 		$html .= '<pre>User ID is MISSING from the database.</pre>';
 	}
 
